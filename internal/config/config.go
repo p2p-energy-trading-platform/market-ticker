@@ -22,6 +22,7 @@ type Config struct {
 	Kafka            KafkaConfig
 	HotCandleCount   int
 	CandleCloseGrace time.Duration
+	VerifiedFrom     *time.Time
 }
 
 type KafkaConfig struct {
@@ -79,6 +80,13 @@ func Load() (*Config, error) {
 		},
 	}
 
+	if raw := os.Getenv("VERIFIED_HISTORY_FROM"); raw != "" {
+		floor, err := time.Parse(time.RFC3339, raw)
+		if err != nil || !floor.Equal(floor.UTC().Truncate(24*time.Hour)) {
+			return nil, fmt.Errorf("VERIFIED_HISTORY_FROM must be a UTC midnight")
+		}
+		cfg.VerifiedFrom = &floor
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
