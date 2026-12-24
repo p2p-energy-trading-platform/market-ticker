@@ -12,9 +12,14 @@ tasks:
       - go build -o bin/ ./cmd/ticker ./cmd/migrate
 
   test:
-    desc: Run all tests
+    desc: Run tests without Docker
     cmds:
       - go test ./...
+
+  test:integration:
+    desc: Run integration tests in disposable containers
+    cmds:
+      - go test -count=1 -tags integration ./test/integration/...
 
   db:up:
     desc: Apply pending migrations
