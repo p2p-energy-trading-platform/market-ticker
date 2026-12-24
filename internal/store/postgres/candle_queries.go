@@ -30,6 +30,10 @@ func (s *Store) Latest(ctx context.Context, i domain.Interval, from *time.Time, 
 	if err != nil {
 		return nil, mapError(err)
 	}
+	return collectSnapshots(rows)
+}
+
+func collectSnapshots(rows pgx.Rows) ([]domain.Snapshot, error) {
 	candles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Snapshot, error) {
 		var c domain.Snapshot
 		err := row.Scan(scanSnapshot(&c)...)
