@@ -14,6 +14,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"market-ticker-service/internal/app"
+	tickergrpc "market-ticker-service/internal/transport/grpc"
 )
 
 func listen(t *testing.T) net.Listener {
@@ -31,7 +32,7 @@ func TestTickerLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- app.Serve(ctx, rpc, health, metrics) }()
+	go func() { done <- app.Serve(ctx, rpc, health, metrics, tickergrpc.New("", nil, tickergrpc.Services{})) }()
 
 	client := http.Client{Timeout: 3 * time.Second}
 	for endpoint, want := range map[string]string{
