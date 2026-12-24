@@ -66,25 +66,34 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	finalizer := worker.Finalizer{Progress: progress, Store: store, Grace: cfg.CandleCloseGrace, Ready: server.SetReady}
 	runCtx, stop := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	workers.Go(func() {
-		if err := redis.Probe(runCtx, cfg.RedisAddress); err != nil && runCtx.Err() == nil {
-			slog.Warn("Redis unavailable", "error", err)
+	client := redis.NewClient(cfg.RedisAddress)
+	defer func() {
+		if err := client.Close(); err != nil {
+			slog.Warn("close Redis client", "error", err)
 		}
-	})
+	}()
+	live := &observability.LiveMetrics{}
+	publisher := worker.LivePublisher{
+		Store:   postgres.NewLiveStore(pool),
+		Cache:   redis.NewCandleCache(client, cfg.HotCandleCount),
+		Depth:   cfg.HotCandleCount,
+		Metrics: live,
+	}
+	workers.Go(func() { publisher.Run(runCtx) })
 	workers.Go(func() { worker.Consume(runCtx, consumer, store) })
 	workers.Go(func() { finalizer.Run(runCtx) })
-	err = Serve(runCtx, rpc, health, metrics, server)
+	err = Serve(runCtx, rpc, health, metrics, server, live)
 	stop()
 	workers.Wait()
 	return err
 }
 
 // Serve takes ownership of the listeners and runs until cancellation or a listener failure.
-func Serve(ctx context.Context, rpc, health, metrics net.Listener, grpcServer *tickergrpc.Server) error {
+func Serve(ctx context.Context, rpc, health, metrics net.Listener, grpcServer *tickergrpc.Server, live *observability.LiveMetrics) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	healthServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	metricsServer := &http.Server{Handler: observability.MetricsHandler(), ReadHeaderTimeout: 5 * time.Second}
+	metricsServer := &http.Server{Handler: observability.MetricsHandler(live), ReadHeaderTimeout: 5 * time.Second}
 
 	failures := make(chan error, 3)
 	go func() { failures <- grpcServer.Serve(rpc) }()
