@@ -5,15 +5,49 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kadm"
+
 	"market-ticker-service/internal/config"
+	"market-ticker-service/internal/messaging/kafka"
 	"market-ticker-service/internal/observability"
+	"market-ticker-service/internal/store/postgres"
+	"market-ticker-service/internal/store/redis"
 	tickergrpc "market-ticker-service/internal/transport/grpc"
+	"market-ticker-service/internal/transport/grpc/services"
+	"market-ticker-service/internal/worker"
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
-	rpc, err := net.Listen("tcp", cfg.GRPCAddress)
+	pool, err := pgxpool.New(ctx, cfg.PostgresURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store := &postgres.Store{Pool: pool, Group: cfg.Kafka.TradeConsumerGroup, VerifiedFrom: cfg.VerifiedFrom}
+	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err = store.CheckSchema(startup); err != nil {
+		return err
+	}
+	consumer, err := kafka.NewConsumer(cfg.Kafka)
+	if err != nil {
+		return err
+	}
+	defer consumer.CloseAllowingRebalance()
+	progress := worker.Progress{Admin: kadm.NewClient(consumer), Topic: cfg.Kafka.TradeExecutedTopic, Group: cfg.Kafka.TradeConsumerGroup}
+	if err = progress.Initialize(startup, store); err != nil {
+		return err
+	}
+	cancel()
+
+	server := tickergrpc.New(cfg.GRPCAddress, slog.Default(), tickergrpc.Services{
+		Market: services.NewMarketHandler(store),
+	})
+	rpc, err := server.Listen()
 	if err != nil {
 		return err
 	}
@@ -29,16 +63,28 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 
-	return Serve(ctx, rpc, health, metrics)
+	finalizer := worker.Finalizer{Progress: progress, Store: store, Grace: cfg.CandleCloseGrace, Ready: server.SetReady}
+	runCtx, stop := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		if err := redis.Probe(runCtx, cfg.RedisAddress); err != nil && runCtx.Err() == nil {
+			slog.Warn("Redis unavailable", "error", err)
+		}
+	})
+	workers.Go(func() { worker.Consume(runCtx, consumer, store) })
+	workers.Go(func() { finalizer.Run(runCtx) })
+	err = Serve(runCtx, rpc, health, metrics, server)
+	stop()
+	workers.Wait()
+	return err
 }
 
 // Serve takes ownership of the listeners and runs until cancellation or a listener failure.
-func Serve(ctx context.Context, rpc, health, metrics net.Listener) error {
+func Serve(ctx context.Context, rpc, health, metrics net.Listener, grpcServer *tickergrpc.Server) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	healthServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	metricsServer := &http.Server{Handler: observability.MetricsHandler(), ReadHeaderTimeout: 5 * time.Second}
-	grpcServer := tickergrpc.NewServer()
 
 	failures := make(chan error, 3)
 	go func() { failures <- grpcServer.Serve(rpc) }()
@@ -50,6 +96,7 @@ func Serve(ctx context.Context, rpc, health, metrics net.Listener) error {
 	case err = <-failures:
 	case <-ctx.Done():
 	}
+	grpcServer.SetReady(false)
 	shutdown(grpcServer, healthServer, metricsServer)
 	return err
 }

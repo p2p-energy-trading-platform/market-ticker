@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"market-ticker-service/migrations"
 	"os"
 	"time"
 
@@ -13,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/pressly/goose/v3"
+
+	"market-ticker-service/migrations"
 )
 
 const (
@@ -108,13 +108,6 @@ func run(
 		}
 	}()
 
-	if err := db.PingContext(ctx); err != nil {
-		return fmt.Errorf(
-			"ping database: %w",
-			err,
-		)
-	}
-
 	provider, err := goose.NewProvider(
 		goose.DialectPostgres,
 		db,
@@ -122,10 +115,6 @@ func run(
 		goose.WithTableName("market_data.goose_db_version"),
 		goose.WithSlog(logger),
 	)
-	if errors.Is(err, goose.ErrNoMigrations) && command == "status" {
-		logger.Info("no embedded migrations")
-		return nil
-	}
 	if err != nil {
 		return fmt.Errorf(
 			"create migration provider: %w",
