@@ -2,7 +2,5 @@ package migrations
 
 import "embed"
 
-// Include future timestamped SQL files even while this directory has only embed.go.
-//
-//go:embed *
+//go:embed *.sql
 var FS embed.FS
