@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+/bin/
+/ticker
+/migrate
+coverage.out
+*.test
+.idea/
+.vscode/
+.DS_Store
