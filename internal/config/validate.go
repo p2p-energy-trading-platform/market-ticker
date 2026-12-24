@@ -55,7 +55,7 @@ func (c *Config) Validate() error {
 		}
 	case "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512":
 		if k.SASLUser == "" || k.SASLPassword == "" {
-			return errors.New("Kafka SASL requires both user and password")
+			return errors.New("KAFKA_SASL_USER and KAFKA_SASL_PASSWORD are required when SASL is enabled")
 		}
 	default:
 		return errors.New("invalid KAFKA_SASL_MECHANISM")

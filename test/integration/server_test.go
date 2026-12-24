@@ -43,7 +43,9 @@ func TestTickerLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Errorf("close %s response: %v", endpoint, closeErr)
+		}
 		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
 			t.Fatalf("%s: %s %q (%v)", endpoint, resp.Status, body, err)
 		}
@@ -53,7 +55,11 @@ func TestTickerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close gRPC connection: %v", err)
+		}
+	})
 	checkCtx, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
 	reply, err := healthpb.NewHealthClient(conn).Check(checkCtx, &healthpb.HealthCheckRequest{})

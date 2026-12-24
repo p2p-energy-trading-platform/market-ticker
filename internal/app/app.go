@@ -17,22 +17,22 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	defer rpc.Close()
 	health, err := net.Listen("tcp", cfg.HealthAddress)
 	if err != nil {
+		_ = rpc.Close()
 		return err
 	}
-	defer health.Close()
 	metrics, err := net.Listen("tcp", cfg.MetricsAddress)
 	if err != nil {
+		_ = health.Close()
+		_ = rpc.Close()
 		return err
 	}
-	defer metrics.Close()
 
 	return Serve(ctx, rpc, health, metrics)
 }
 
-// Serve runs the ticker endpoints until cancellation or a listener failure.
+// Serve takes ownership of the listeners and runs until cancellation or a listener failure.
 func Serve(ctx context.Context, rpc, health, metrics net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
