@@ -1,0 +1,39 @@
+version: '3'
+
+tasks:
+  run:
+    desc: Start the ticker
+    cmds:
+      - go run ./cmd/ticker
+
+  build:
+    desc: Build the service and migration binaries
+    cmds:
+      - go build -o bin/ ./cmd/ticker ./cmd/migrate
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test ./...
+
+  db:up:
+    desc: Apply pending migrations
+    cmds:
+      - go run ./cmd/migrate up
+
+  db:down:
+    desc: Roll back the latest migration
+    cmds:
+      - go run ./cmd/migrate down
+
+  db:status:
+    desc: Show migration status
+    cmds:
+      - go run ./cmd/migrate status
+
+  db:create:
+    desc: Create a timestamped Goose SQL migration
+    requires:
+      vars: [NAME]
+    cmds:
+      - goose -dir migrations create {{.NAME | shellQuote}} sql
