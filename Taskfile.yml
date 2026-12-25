@@ -9,7 +9,7 @@ tasks:
   build:
     desc: Build the service and migration binaries
     cmds:
-      - go build -o bin/ ./cmd/ticker ./cmd/migrate
+      - go build -o bin/ ./cmd/ticker ./cmd/migrate ./cmd/archive
 
   test:
     desc: Run tests without Docker
@@ -42,3 +42,13 @@ tasks:
       vars: [NAME]
     cmds:
       - goose -dir migrations create {{.NAME | shellQuote}} sql
+
+  archive:run:
+    desc: Start the candle archive consumer
+    cmds:
+      - go run ./cmd/archive
+
+  archive:verify:
+    desc: Verify archive coverage against TimescaleDB
+    cmds:
+      - go run ./cmd/archive verify

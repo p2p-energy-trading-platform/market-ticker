@@ -16,8 +16,36 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      market-topic-init:
+        condition: service_completed_successfully
 
     networks:
       - gridx-infra-network
 
+    restart: unless-stopped
+
+  market-candle-archive:
+    profiles: ["archive"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/archive"]
+    command: ["run"]
+    env_file:
+      - path: .env.archive
+        required: false
+    environment:
+      KAFKA_BROKER: kafka:29092
+      MINIO_ARCHIVE_ENDPOINT: minio:9000
+    depends_on:
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      market-topic-init:
+        condition: service_completed_successfully
+    networks:
+      - gridx-infra-network
     restart: unless-stopped
