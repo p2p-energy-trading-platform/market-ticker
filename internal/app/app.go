@@ -38,6 +38,13 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer consumer.CloseAllowingRebalance()
+
+	candleProducer, err := kafka.NewCandleProducer(cfg.Kafka)
+	if err != nil {
+		return err
+	}
+	defer candleProducer.Close()
+
 	progress := worker.Progress{Admin: kadm.NewClient(consumer), Topic: cfg.Kafka.TradeExecutedTopic, Group: cfg.Kafka.TradeConsumerGroup}
 	if err = progress.Initialize(startup, store); err != nil {
 		return err
@@ -79,6 +86,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Depth:   cfg.HotCandleCount,
 		Metrics: live,
 	}
+	outbox := worker.OutboxPublisher{
+		Store:    postgres.NewOutboxStore(pool),
+		Producer: candleProducer,
+	}
+	workers.Go(func() { outbox.Run(runCtx) })
 	workers.Go(func() { publisher.Run(runCtx) })
 	workers.Go(func() { worker.Consume(runCtx, consumer, store) })
 	workers.Go(func() { finalizer.Run(runCtx) })

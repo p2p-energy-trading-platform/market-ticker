@@ -28,10 +28,17 @@ RUN CGO_ENABLED=0 GOOS=linux \
     -o /out/migrate \
     ./cmd/migrate
 
+RUN CGO_ENABLED=0 GOOS=linux \
+    go build \
+    -trimpath \
+    -o /out/archive \
+    ./cmd/archive
+
 FROM gcr.io/distroless/static-debian13:nonroot
 
 COPY --from=builder /out/ticker /ticker
 COPY --from=builder /out/migrate /migrate
+COPY --from=builder /out/archive /archive
 
 EXPOSE 50051
 EXPOSE 8080
