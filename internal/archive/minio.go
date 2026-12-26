@@ -96,11 +96,15 @@ func (s *MinIOStore) Read(
 	if err != nil {
 		return nil, err
 	}
-	defer object.Close()
+	data, readErr := io.ReadAll(io.LimitReader(object, maxBytes+1))
+	closeErr := object.Close()
 
-	data, err := io.ReadAll(io.LimitReader(object, maxBytes+1))
-	if err != nil {
-		return nil, err
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	if closeErr != nil {
+		return nil, fmt.Errorf("close archive object: %w", closeErr)
 	}
 
 	if int64(len(data)) > maxBytes {

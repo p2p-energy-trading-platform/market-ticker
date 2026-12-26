@@ -44,7 +44,7 @@ func main() {
 
 	sink := archive.NewArchive(objects)
 
-	if len(os.Args) > 1 && !(len(os.Args) == 2 && os.Args[1] == "run") {
+	if len(os.Args) > 1 && (len(os.Args) != 2 || os.Args[1] != "run") {
 		if err := runArchiveCommand(ctx, sink, os.Args[1:]); err != nil {
 			log.Error("archive command failed", "error", err)
 			os.Exit(1)
