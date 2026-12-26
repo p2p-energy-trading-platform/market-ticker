@@ -10,6 +10,7 @@ import (
 )
 
 type ArchiveMetrics struct {
+	age        *archiveAgeCollector
 	registry   *prometheus.Registry
 	operations *prometheus.CounterVec
 	duration   *prometheus.HistogramVec
@@ -38,6 +39,7 @@ func NewArchiveMetrics() *ArchiveMetrics {
 			[]string{"stage", "result"},
 		),
 		lag: newLagCollector("archive"),
+		age: newArchiveAgeCollector(),
 	}
 
 	m.registry.MustRegister(
@@ -48,6 +50,7 @@ func NewArchiveMetrics() *ArchiveMetrics {
 		m.operations,
 		m.duration,
 		m.lag,
+		m.age,
 	)
 
 	for _, stage := range []string{"fetch", "store", "commit"} {

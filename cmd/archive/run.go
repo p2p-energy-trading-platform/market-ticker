@@ -13,6 +13,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"market-ticker-service/internal/config"
+	"market-ticker-service/internal/messaging/kafka"
 	"market-ticker-service/internal/observability"
 	"market-ticker-service/internal/worker"
 )
@@ -53,7 +54,17 @@ func runArchive(
 	})
 
 	workers.Go(func() {
-		worker.RunLagMonitor(runCtx, progress, metrics)
+		worker.RunArchiveLagMonitor(
+			runCtx,
+			progress,
+			func(
+				ctx context.Context,
+				offsets map[int32]int64,
+			) (map[int32]time.Time, error) {
+				return kafka.ReadArchiveHeads(ctx, cfg.Kafka, offsets)
+			},
+			metrics,
+		)
 	})
 
 	failures := make(chan error, 1)
