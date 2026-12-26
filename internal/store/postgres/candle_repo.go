@@ -24,17 +24,17 @@ func scanSnapshot(c *domain.Snapshot) []any {
 	return []any{&c.Interval, &c.OpenTime, &c.CloseTime, &c.Open, &c.High, &c.Low, &c.Close, &c.VolumeWh, &c.TradeCount, &c.IsClosed, &c.Revision}
 }
 
-func applyWindow(ctx context.Context, tx pgx.Tx, i domain.Interval, t domain.TradeExecution) error {
+func applyWindow(ctx context.Context, tx pgx.Tx, i domain.Interval, t domain.TradeExecution) (bool, error) {
 	c := domain.NewCandle(i, t.ExecutedAt)
 	if err := c.Apply(t); err != nil {
-		return err
+		return false, err
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO market_data.candles (`+candleColumns+`
 		)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 		ON CONFLICT DO NOTHING`, values(c)...)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if tag.RowsAffected() == 0 {
 		dest := append(scanSnapshot(&c.Snapshot), &c.First.Seconds, &c.First.Nanos, &c.First.ID, &c.Last.Seconds, &c.Last.Nanos, &c.Last.ID)
@@ -42,10 +42,10 @@ func applyWindow(ctx context.Context, tx pgx.Tx, i domain.Interval, t domain.Tra
 			FROM market_data.candles
 			WHERE timeframe=$1 AND open_time=$2 FOR UPDATE`, string(i), c.OpenTime).Scan(dest...)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err = c.Apply(t); err != nil {
-			return err
+			return false, err
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE market_data.candles SET close_time=$3,open_price=$4,high_price=$5,
@@ -53,10 +53,10 @@ func applyWindow(ctx context.Context, tx pgx.Tx, i domain.Interval, t domain.Tra
 			first_seconds=$12,first_nanos=$13,first_trade_id=$14,last_seconds=$15,last_nanos=$16,last_trade_id=$17
 			WHERE timeframe=$1 AND open_time=$2`, values(c)...)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
-	return enqueue(ctx, tx, c.Snapshot)
+	return c.IsClosed, enqueue(ctx, tx, c.Snapshot)
 }
 
 func enqueue(ctx context.Context, tx pgx.Tx, c domain.Snapshot) error {
@@ -82,8 +82,8 @@ func enqueue(ctx context.Context, tx pgx.Tx, c domain.Snapshot) error {
 func (s *Store) CloseDue(ctx context.Context, cutoff time.Time) error {
 	for {
 		closed := false
+		var c domain.Candle
 		err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-			var c domain.Candle
 			err := tx.QueryRow(ctx, `SELECT `+snapshotColumns+`
 				FROM market_data.candles
 				WHERE NOT is_closed AND close_time<=$1 ORDER BY close_time LIMIT 1 FOR UPDATE SKIP LOCKED`, cutoff).Scan(scanSnapshot(&c.Snapshot)...)
@@ -108,5 +108,9 @@ func (s *Store) CloseDue(ctx context.Context, cutoff time.Time) error {
 		if err != nil || !closed {
 			return mapError(err)
 		}
+
+		s.Metrics.ObserveCandleClosed(
+			c.Interval, time.Since(c.CloseTime),
+		)
 	}
 }

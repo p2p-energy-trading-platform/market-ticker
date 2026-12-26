@@ -195,3 +195,32 @@ administrator access is not restricted by this mechanism.
 
 Monitor storage growth before enabling production retention policies.
 
+
+## Operational Monitoring
+
+The ticker exposes Prometheus metrics on port 9090.
+The independent archive consumer exposes metrics on port 9091.
+
+Monitoring includes:
+
+- Trade processing, duplicate deliveries and quarantined records.
+- Kafka partition lag and offset commit failures.
+- Database transaction and gRPC history request latency.
+- Candle finalization delays and late corrections.
+- Pending live updates, unpublished outbox revisions and overdue candles.
+- Kafka publication, database acknowledgement and archive storage outcomes.
+- Go runtime and process metrics.
+
+Consumer lag and backlog measurements are sampled independently of
+publication workers. Unavailable measurements are reported explicitly.
+
+Publication and archive operation counters measure attempts, not
+unique candle revisions.
+
+The outbox enqueue timestamp migration must be applied before deploying
+the updated ticker. Existing revisions with unknown enqueue timestamps
+are reported separately without inventing historical ages.
+
+The archive metrics listener is configured through
+ARCHIVE_METRICS_ADDRESS. Its default local address is 127.0.0.1:9091.
+The Compose configuration enables internal network scraping.

@@ -10,6 +10,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"market-ticker-service/internal/domain"
+	"market-ticker-service/internal/observability"
 	"market-ticker-service/internal/service"
 )
 
@@ -20,9 +21,9 @@ type consumer interface {
 	CommitRecords(context.Context, ...*kgo.Record) error
 }
 
-func Consume(ctx context.Context, client consumer, store service.TradeStore) {
+func Consume(ctx context.Context, client consumer, store service.TradeStore, metrics *observability.Metrics) {
 	for ctx.Err() == nil {
-		if err := poll(ctx, client, store); err != nil && ctx.Err() == nil {
+		if err := poll(ctx, client, store, metrics); err != nil && ctx.Err() == nil {
 			slog.Error("trade consumption failed, retrying", "error", err)
 			select {
 			case <-ctx.Done():
@@ -33,11 +34,11 @@ func Consume(ctx context.Context, client consumer, store service.TradeStore) {
 	}
 }
 
-func poll(ctx context.Context, client consumer, store service.TradeStore) error {
+func poll(ctx context.Context, client consumer, store service.TradeStore, metrics *observability.Metrics) error {
 	fetches := client.PollRecords(ctx, 1)
 	defer client.AllowRebalance()
 	for _, rec := range fetches.Records() {
-		if err := process(ctx, client, store, rec); err != nil {
+		if err := process(ctx, client, store, rec, metrics); err != nil {
 			client.SetOffsets(map[string]map[int32]kgo.EpochOffset{
 				rec.Topic: {rec.Partition: {Epoch: rec.LeaderEpoch, Offset: rec.Offset}},
 			})
@@ -47,7 +48,7 @@ func poll(ctx context.Context, client consumer, store service.TradeStore) error 
 	return fetches.Err()
 }
 
-func process(ctx context.Context, client consumer, store service.TradeStore, rec *kgo.Record) error {
+func process(ctx context.Context, client consumer, store service.TradeStore, rec *kgo.Record, metrics *observability.Metrics) error {
 	src := domain.Source{Topic: rec.Topic, Partition: rec.Partition, Offset: rec.Offset, Value: rec.Value}
 	writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -57,5 +58,10 @@ func process(ctx context.Context, client consumer, store service.TradeStore, rec
 	}
 	commitCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	return client.CommitRecords(commitCtx, rec)
+	err := client.CommitRecords(commitCtx, rec)
+	if err != nil && ctx.Err() == nil {
+		metrics.ObserveOffsetError()
+	}
+
+	return err
 }

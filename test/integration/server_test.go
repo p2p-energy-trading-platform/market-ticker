@@ -34,7 +34,7 @@ func TestTickerLifecycle(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- app.Serve(ctx, rpc, health, metrics, tickergrpc.New("", nil, tickergrpc.Services{}), &observability.LiveMetrics{})
+		done <- app.Serve(ctx, rpc, health, metrics, tickergrpc.New("", nil, tickergrpc.Services{}), observability.NewMetrics())
 	}()
 
 	client := http.Client{Timeout: 3 * time.Second}
