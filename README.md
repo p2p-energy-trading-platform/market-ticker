@@ -224,3 +224,27 @@ are reported separately without inventing historical ages.
 The archive metrics listener is configured through
 ARCHIVE_METRICS_ADDRESS. Its default local address is 127.0.0.1:9091.
 The Compose configuration enables internal network scraping.
+
+### Archive backlog age
+
+The archive metrics endpoint additionally exposes:
+
+| Metric | Description |
+|---|---|
+| archive_backlog_age_available | Whether backlog age was measured successfully. |
+| archive_backlog_oldest_seconds | Age of the oldest pending partition-head Kafka record. |
+
+The monitor samples committed consumer offsets and stable partition
+end offsets. When a backlog exists, it reads the corresponding
+partition-head records using a separate, directly assigned Kafka client.
+
+The monitoring reader does not join the archive consumer group,
+commit offsets, write database records or upload archive objects.
+
+An empty backlog reports a known age of zero. Invalid timestamps,
+missing records and failed measurements report availability zero
+and omit the backlog age metric.
+
+The measured age uses Kafka record timestamps and excludes time spent
+waiting in the upstream transactional outbox. Outbox age is monitored
+separately.
