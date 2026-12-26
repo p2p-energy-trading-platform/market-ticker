@@ -11,15 +11,16 @@ import (
 )
 
 type ArchiveConfig struct {
-	Kafka         KafkaConfig
-	ConsumerGroup string
-	Endpoint      string
-	Bucket        string
-	AccessKey     string
-	SecretKey     string
-	Secure        bool
-	ServiceEnv    string
-	LogLevel      string
+	MetricsAddress string
+	Kafka          KafkaConfig
+	ConsumerGroup  string
+	Endpoint       string
+	Bucket         string
+	AccessKey      string
+	SecretKey      string
+	Secure         bool
+	ServiceEnv     string
+	LogLevel       string
 }
 
 func LoadArchive() (*ArchiveConfig, error) {
@@ -38,15 +39,16 @@ func LoadArchive() (*ArchiveConfig, error) {
 	}
 
 	cfg := &ArchiveConfig{
-		Kafka:         kafkaConfig,
-		ConsumerGroup: getEnv("KAFKA_ARCHIVE_CONSUMER_GROUP", "market-candle-archive"),
-		Endpoint:      getEnv("MINIO_ARCHIVE_ENDPOINT", "localhost:9000"),
-		Bucket:        getEnv("MINIO_ARCHIVE_BUCKET", "gridx-market-candles"),
-		AccessKey:     os.Getenv("MINIO_ARCHIVE_ACCESS_KEY"),
-		SecretKey:     os.Getenv("MINIO_ARCHIVE_SECRET_KEY"),
-		Secure:        secure,
-		ServiceEnv:    getEnv("SERVICE_ENV", "development"),
-		LogLevel:      getEnv("LOG_LEVEL", "info"),
+		MetricsAddress: getEnv("ARCHIVE_METRICS_ADDRESS", "127.0.0.1:9091"),
+		Kafka:          kafkaConfig,
+		ConsumerGroup:  getEnv("KAFKA_ARCHIVE_CONSUMER_GROUP", "market-candle-archive"),
+		Endpoint:       getEnv("MINIO_ARCHIVE_ENDPOINT", "localhost:9000"),
+		Bucket:         getEnv("MINIO_ARCHIVE_BUCKET", "gridx-market-candles"),
+		AccessKey:      os.Getenv("MINIO_ARCHIVE_ACCESS_KEY"),
+		SecretKey:      os.Getenv("MINIO_ARCHIVE_SECRET_KEY"),
+		Secure:         secure,
+		ServiceEnv:     getEnv("SERVICE_ENV", "development"),
+		LogLevel:       getEnv("LOG_LEVEL", "info"),
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -64,6 +66,10 @@ func (c *ArchiveConfig) Validate() error {
 	if strings.TrimSpace(c.ConsumerGroup) == "" ||
 		c.ConsumerGroup == c.Kafka.TradeConsumerGroup {
 		return errors.New("archive requires an independent consumer group")
+	}
+
+	if !validAddress(c.MetricsAddress, true) {
+		return errors.New("invalid ARCHIVE_METRICS_ADDRESS")
 	}
 
 	if !validAddress(c.Endpoint, false) {

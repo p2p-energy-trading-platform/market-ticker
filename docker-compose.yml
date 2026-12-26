@@ -37,6 +37,7 @@ services:
     environment:
       KAFKA_BROKER: kafka:29092
       MINIO_ARCHIVE_ENDPOINT: minio:9000
+      ARCHIVE_METRICS_ADDRESS: ":9091"
     depends_on:
       kafka:
         condition: service_healthy

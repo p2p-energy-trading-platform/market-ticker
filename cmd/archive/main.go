@@ -11,7 +11,6 @@ import (
 	"market-ticker-service/internal/config"
 	"market-ticker-service/internal/messaging/kafka"
 	"market-ticker-service/internal/observability"
-	"market-ticker-service/internal/worker"
 )
 
 func main() {
@@ -65,5 +64,9 @@ func main() {
 		"bucket", cfg.Bucket,
 	)
 
-	worker.ConsumeArchive(ctx, client, sink)
+	if err := runArchive(ctx, cfg, client, sink); err != nil {
+		log.Error("archive service failed", "error", err)
+		client.CloseAllowingRebalance()
+		os.Exit(1)
+	}
 }

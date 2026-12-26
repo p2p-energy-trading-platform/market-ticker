@@ -54,8 +54,10 @@ func (p Progress) committed(ctx context.Context) (Offsets, error) {
 	for id, row := range rows[p.Topic] {
 		offsets[id] = row.At
 		// A verified empty partition can have a nonzero retained start.
-		if row.At == -1 && p.initialStarts != nil {
-			offsets[id] = p.initialStarts[id]
+		if row.At == -1 {
+			if start, ok := p.initialStarts[id]; ok {
+				offsets[id] = start
+			}
 		}
 	}
 	return offsets, nil

@@ -51,8 +51,12 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	}
 	cancel()
 
+	telemetry := observability.NewMetrics()
+	store.Metrics = telemetry
+
 	server := tickergrpc.New(cfg.GRPCAddress, slog.Default(), tickergrpc.Services{
-		Market: services.NewMarketHandler(store),
+		Market:         services.NewMarketHandler(store),
+		ObserveHistory: telemetry.ObserveHistory,
 	})
 	rpc, err := server.Listen()
 	if err != nil {
@@ -79,7 +83,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			slog.Warn("close Redis client", "error", err)
 		}
 	}()
-	live := &observability.LiveMetrics{}
+	live := &telemetry.Live
 	publisher := worker.LivePublisher{
 		Store:   postgres.NewLiveStore(pool),
 		Cache:   redis.NewCandleCache(client, cfg.HotCandleCount),
@@ -87,25 +91,32 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Metrics: live,
 	}
 	outbox := worker.OutboxPublisher{
+		Metrics:  telemetry,
 		Store:    postgres.NewOutboxStore(pool),
 		Producer: candleProducer,
 	}
 	workers.Go(func() { outbox.Run(runCtx) })
 	workers.Go(func() { publisher.Run(runCtx) })
-	workers.Go(func() { worker.Consume(runCtx, consumer, store) })
+	workers.Go(func() { worker.Consume(runCtx, consumer, store, telemetry) })
 	workers.Go(func() { finalizer.Run(runCtx) })
-	err = Serve(runCtx, rpc, health, metrics, server, live)
+	workers.Go(func() {
+		worker.RunBacklogMonitor(
+			runCtx, store, cfg.CandleCloseGrace, telemetry,
+		)
+	})
+	workers.Go(func() { worker.RunLagMonitor(runCtx, progress, telemetry) })
+	err = Serve(runCtx, rpc, health, metrics, server, telemetry)
 	stop()
 	workers.Wait()
 	return err
 }
 
 // Serve takes ownership of the listeners and runs until cancellation or a listener failure.
-func Serve(ctx context.Context, rpc, health, metrics net.Listener, grpcServer *tickergrpc.Server, live *observability.LiveMetrics) error {
+func Serve(ctx context.Context, rpc, health, metrics net.Listener, grpcServer *tickergrpc.Server, telemetry *observability.Metrics) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	healthServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	metricsServer := &http.Server{Handler: observability.MetricsHandler(live), ReadHeaderTimeout: 5 * time.Second}
+	metricsServer := &http.Server{Handler: telemetry.Handler(), ReadHeaderTimeout: 5 * time.Second}
 
 	failures := make(chan error, 3)
 	go func() { failures <- grpcServer.Serve(rpc) }()

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"market-ticker-service/internal/domain"
+	"market-ticker-service/internal/observability"
 )
 
 const outboxBatchSize = 32
@@ -22,6 +23,7 @@ type CandlePublisher interface {
 }
 
 type OutboxPublisher struct {
+	Metrics  *observability.Metrics
 	Store    OutboxStore
 	Producer CandlePublisher
 }
@@ -51,9 +53,16 @@ func (p *OutboxPublisher) Run(ctx context.Context) {
 }
 
 func (p *OutboxPublisher) step(ctx context.Context) (int, error) {
+	observe := func(stage string, err error) {
+		if ctx.Err() == nil || err == nil {
+			p.Metrics.ObserveOutbox(stage, err)
+		}
+	}
+
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	rows, err := p.Store.Pending(readCtx, outboxBatchSize)
 	cancel()
+	observe("read", err)
 
 	if err != nil {
 		return 0, err
@@ -63,11 +72,13 @@ func (p *OutboxPublisher) step(ctx context.Context) (int, error) {
 		sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		err := p.Producer.Publish(sendCtx, candle)
 		cancel()
+		observe("publish", err)
 
 		if err != nil {
 			retryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			retryErr := p.Store.Retry(retryCtx, candle)
 			cancel()
+			observe("retry", retryErr)
 
 			return i, errors.Join(err, retryErr)
 		}
@@ -76,6 +87,7 @@ func (p *OutboxPublisher) step(ctx context.Context) (int, error) {
 		ackCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err = p.Store.Acknowledge(ackCtx, candle)
 		cancel()
+		observe("acknowledge", err)
 
 		if err != nil {
 			return i, err
