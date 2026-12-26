@@ -33,7 +33,10 @@ func (c *Config) Validate() error {
 	if c.CandleCloseGrace < 0 {
 		return errors.New("CANDLE_CLOSE_GRACE must be nonnegative")
 	}
-	k := c.Kafka
+	return c.Kafka.Validate()
+}
+
+func (k KafkaConfig) Validate() error {
 	if len(k.Brokers) == 0 {
 		return errors.New("KAFKA_BROKER is required")
 	}
