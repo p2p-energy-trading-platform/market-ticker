@@ -22,6 +22,15 @@ import (
 // Always provision a disposable database. Never read a workspace DSN.
 func newStore(t *testing.T, upgrade bool) *postgres.Store {
 	t.Helper()
+	store, _ := newStoreWithContainer(t, upgrade)
+	return store
+}
+
+func newStoreWithContainer(
+	t *testing.T,
+	upgrade bool,
+) (*postgres.Store, testcontainers.Container) {
+	t.Helper()
 	ctx := t.Context()
 	url := func(host string, p nat.Port) string {
 		return fmt.Sprintf("postgres://postgres:test@%s:%s/postgres?sslmode=disable", host, p.Port())
@@ -103,7 +112,7 @@ func newStore(t *testing.T, upgrade bool) *postgres.Store {
 	if err = store.CheckSchema(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return store
+	return store, db
 }
 
 func TestUpgradePreservesInfrastructureGrants(t *testing.T) {
