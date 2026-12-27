@@ -52,10 +52,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse CANDLE_CLOSE_GRACE: %w", err)
 	}
 
-	kafkaTLS, err := strconv.ParseBool(getEnv("KAFKA_TLS", "false"))
+	kafkaConfig, err := loadKafkaConfig()
 	if err != nil {
-		return nil, fmt.Errorf("parse KAFKA_TLS: %w", err)
+		return nil, err
 	}
+
 	cfg := &Config{
 		HotCandleCount:   depth,
 		CandleCloseGrace: grace,
@@ -67,17 +68,7 @@ func Load() (*Config, error) {
 		GRPCAddress:      getEnv("GRPC_ADDRESS", ":50051"),
 		HealthAddress:    getEnv("HEALTH_ADDRESS", ":8080"),
 		MetricsAddress:   getEnv("METRICS_ADDRESS", ":9090"),
-		Kafka: KafkaConfig{
-			TradeConsumerGroup: getEnv("KAFKA_TRADE_CONSUMER_GROUP", "market-ticker-service"),
-			CandleTopic:        getEnv("KAFKA_CANDLE_TOPIC", "market-candles"),
-			Brokers:            splitList(getEnv("KAFKA_BROKER", "localhost:9092")),
-			ClientID:           getEnv("KAFKA_CLIENT_ID", "market-ticker-service"),
-			TradeExecutedTopic: getEnv("KAFKA_TRADE_EXECUTED_TOPIC", "trade.executed"),
-			TLS:                kafkaTLS,
-			SASLMechanism:      strings.ToUpper(strings.TrimSpace(os.Getenv("KAFKA_SASL_MECHANISM"))),
-			SASLUser:           os.Getenv("KAFKA_SASL_USER"),
-			SASLPassword:       os.Getenv("KAFKA_SASL_PASSWORD"),
-		},
+		Kafka:            kafkaConfig,
 	}
 
 	if raw := os.Getenv("VERIFIED_HISTORY_FROM"); raw != "" {
@@ -109,4 +100,22 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+func loadKafkaConfig() (KafkaConfig, error) {
+	kafkaTLS, err := strconv.ParseBool(getEnv("KAFKA_TLS", "false"))
+	if err != nil {
+		return KafkaConfig{}, fmt.Errorf("parse KAFKA_TLS: %w", err)
+	}
+	return KafkaConfig{
+		TradeConsumerGroup: getEnv("KAFKA_TRADE_CONSUMER_GROUP", "market-ticker-service"),
+		CandleTopic:        getEnv("KAFKA_CANDLE_TOPIC", "market-candles"),
+		Brokers:            splitList(getEnv("KAFKA_BROKER", "localhost:9092")),
+		ClientID:           getEnv("KAFKA_CLIENT_ID", "market-ticker-service"),
+		TradeExecutedTopic: getEnv("KAFKA_TRADE_EXECUTED_TOPIC", "trade.executed"),
+		TLS:                kafkaTLS,
+		SASLMechanism:      strings.ToUpper(strings.TrimSpace(os.Getenv("KAFKA_SASL_MECHANISM"))),
+		SASLUser:           os.Getenv("KAFKA_SASL_USER"),
+		SASLPassword:       os.Getenv("KAFKA_SASL_PASSWORD"),
+	}, nil
 }

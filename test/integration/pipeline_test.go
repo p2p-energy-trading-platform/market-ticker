@@ -116,7 +116,7 @@ func TestKafkaToHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempt, interrupt := context.WithCancel(ctx)
-	worker.Consume(attempt, interruptedConsumer{first, interrupt}, store)
+	worker.Consume(attempt, interruptedConsumer{first, interrupt}, store, nil)
 	interrupt()
 	first.CloseAllowingRebalance()
 	assertCount(t, store, "processed_trades", 1)
@@ -149,7 +149,7 @@ func TestKafkaToHistory(t *testing.T) {
 	assertMarketError(t, err, codes.Unavailable, "TICKER_NOT_READY")
 	work, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { worker.Consume(work, consumer, store); close(done) }()
+	go func() { worker.Consume(work, consumer, store, nil); close(done) }()
 	finalizer := worker.Finalizer{Progress: progress, Store: store, Ready: server.SetReady}
 	finished := make(chan struct{})
 	go func() { finalizer.Run(work); close(finished) }()

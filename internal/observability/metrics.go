@@ -1,39 +1,91 @@
 package observability
 
 import (
-	"fmt"
-	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type LiveMetrics struct {
+	Failures      atomic.Uint64
 	Healthy       atomic.Bool
 	Pending       atomic.Int64
 	OldestSeconds atomic.Int64
 }
 
-func MetricsHandler(live *LiveMetrics) http.Handler {
-	started := time.Now().Unix()
+type Metrics struct {
+	delivery  deliveryMetrics
+	backlog   *backlogCollector
+	candles   candleMetrics
+	lag       *lagCollector
+	ingestion ingestionMetrics
+	Live      LiveMetrics
+	registry  *prometheus.Registry
+	history   *prometheus.HistogramVec
+}
+
+func NewMetrics() *Metrics {
+	m := &Metrics{
+		registry: prometheus.NewRegistry(),
+		history: prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name: "ticker_history_seconds",
+				Help: "Duration of candle history RPCs in seconds.",
+				Buckets: []float64{
+					0.001, 0.005, 0.01, 0.025, 0.05,
+					0.1, 0.25, 0.5, 1, 2, 5, 10,
+				},
+			},
+			[]string{"code"},
+		),
+	}
+
+	m.registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(
+			collectors.ProcessCollectorOpts{},
+		),
+		m.history,
+		prometheus.NewGaugeFunc(
+			prometheus.GaugeOpts{
+				Name: "ticker_live_healthy",
+				Help: "Whether the live candle publisher is healthy.",
+			},
+			func() float64 {
+				if m.Live.Healthy.Load() {
+					return 1
+				}
+				return 0
+			},
+		),
+	)
+
+	m.ingestion = newIngestionMetrics(m.registry)
+	m.candles = newCandleMetrics(m.registry)
+	m.lag = newLagCollector("ticker")
+	m.registry.MustRegister(m.lag)
+	m.backlog = newBacklogCollector()
+	m.registry.MustRegister(m.backlog)
+	m.delivery = newDeliveryMetrics(m.registry, &m.Live)
+
+	return m
+}
+
+func (m *Metrics) ObserveHistory(code string, elapsed time.Duration) {
+	m.history.WithLabelValues(code).Observe(elapsed.Seconds())
+}
+
+func (m *Metrics) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		healthy := 0
-		if live.Healthy.Load() {
-			healthy = 1
-		}
-		if _, err := fmt.Fprintf(w, `# TYPE process_start_time_seconds gauge
-process_start_time_seconds %d
-# TYPE ticker_live_healthy gauge
-ticker_live_healthy %d
-# TYPE ticker_live_pending gauge
-ticker_live_pending %d
-# TYPE ticker_live_pending_oldest_seconds gauge
-ticker_live_pending_oldest_seconds %d
-`, started, healthy, live.Pending.Load(), live.OldestSeconds.Load()); err != nil {
-			slog.Debug("failed to write metrics response", "error", err)
-		}
-	})
+
+	mux.Handle("GET /metrics", promhttp.HandlerFor(
+		m.registry,
+		promhttp.HandlerOpts{},
+	))
+
 	return mux
 }

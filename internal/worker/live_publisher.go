@@ -47,6 +47,7 @@ func (p *LivePublisher) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		p.Metrics.Failures.Add(1)
 		slog.Warn("live candle delivery interrupted", "error", err, "retry_in", delay)
 		select {
 		case <-ctx.Done():

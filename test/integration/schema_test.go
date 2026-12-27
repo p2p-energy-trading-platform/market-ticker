@@ -22,6 +22,61 @@ import (
 // Always provision a disposable database. Never read a workspace DSN.
 func newStore(t *testing.T, upgrade bool) *postgres.Store {
 	t.Helper()
+	store, _ := newStoreWithContainer(t, upgrade)
+	return store
+}
+
+func newStoreWithContainer(
+	t *testing.T,
+	upgrade bool,
+) (*postgres.Store, testcontainers.Container) {
+	t.Helper()
+	ctx := t.Context()
+	store, db := newUnmigratedStoreWithContainer(t)
+	pool := store.Pool
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sqlDB.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithTableName("market_data.goose_db_version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upgrade {
+		if _, err = provider.UpTo(ctx, 20261224092154); err != nil {
+			t.Fatal(err)
+		}
+		if err = store.CheckSchema(ctx); err == nil {
+			t.Fatal("incomplete migration set passed readiness")
+		}
+	}
+	if _, err = provider.Status(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := provider.HasPending(ctx); err != nil || pending {
+		t.Fatalf("pending migrations: %v %v", pending, err)
+	}
+	if upgrade {
+		for range 3 {
+			if _, err = provider.Down(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err = provider.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = store.CheckSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return store, db
+}
+
+func newUnmigratedStoreWithContainer(
+	t *testing.T,
+) (*postgres.Store, testcontainers.Container) {
+	t.Helper()
 	ctx := t.Context()
 	url := func(host string, p nat.Port) string {
 		return fmt.Sprintf("postgres://postgres:test@%s:%s/postgres?sslmode=disable", host, p.Port())
@@ -67,43 +122,7 @@ func newStore(t *testing.T, upgrade bool) *postgres.Store {
 	}
 	t.Cleanup(pool.Close)
 	store := &postgres.Store{Pool: pool, Group: "ticker-test"}
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = sqlDB.Close() }()
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithTableName("market_data.goose_db_version"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if upgrade {
-		if _, err = provider.UpTo(ctx, 20261224092154); err != nil {
-			t.Fatal(err)
-		}
-		if err = store.CheckSchema(ctx); err == nil {
-			t.Fatal("incomplete migration set passed readiness")
-		}
-	}
-	if _, err = provider.Status(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = provider.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if pending, err := provider.HasPending(ctx); err != nil || pending {
-		t.Fatalf("pending migrations: %v %v", pending, err)
-	}
-	if upgrade {
-		for range 3 {
-			if _, err = provider.Down(ctx); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err = provider.Up(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err = store.CheckSchema(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return store
+	return store, db
 }
 
 func TestUpgradePreservesInfrastructureGrants(t *testing.T) {

@@ -87,3 +87,26 @@ func (server *Server) requireReady(ctx context.Context, req any, info *grpc.Unar
 	}
 	return handler(ctx, req)
 }
+
+func UnaryHistoryMetrics(
+	observe func(string, time.Duration),
+) grpc.UnaryServerInterceptor {
+	return func(
+		ctx context.Context,
+		req any,
+		info *grpc.UnaryServerInfo,
+		handler grpc.UnaryHandler,
+	) (any, error) {
+		if observe == nil ||
+			info.FullMethod != marketv1.MarketService_ListCandles_FullMethodName {
+			return handler(ctx, req)
+		}
+
+		start := time.Now()
+		response, err := handler(ctx, req)
+
+		observe(status.Code(err).String(), time.Since(start))
+
+		return response, err
+	}
+}

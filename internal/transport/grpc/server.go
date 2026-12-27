@@ -17,7 +17,8 @@ const gracefulStopTimeout = 5 * time.Second
 
 // Services holds the handlers this server registers next to the health service.
 type Services struct {
-	Market marketv1.MarketServiceServer
+	Market         marketv1.MarketServiceServer
+	ObserveHistory func(string, time.Duration)
 }
 
 type Server struct {
@@ -38,6 +39,7 @@ func New(address string, logger *slog.Logger, services Services) *Server {
 		grpc.MaxSendMsgSize(4<<20),
 		grpc.ChainUnaryInterceptor(
 			UnaryServerLogger(logger),
+			UnaryHistoryMetrics(services.ObserveHistory),
 			UnaryServerRecovery(logger),
 			s.requireReady,
 		),

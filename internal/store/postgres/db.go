@@ -9,10 +9,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pressly/goose/v3"
 
+	"market-ticker-service/internal/observability"
 	"market-ticker-service/migrations"
 )
 
 type Store struct {
+	Metrics      *observability.Metrics
 	Pool         *pgxpool.Pool
 	Group        string
 	VerifiedFrom *time.Time
